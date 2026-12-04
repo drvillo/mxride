@@ -50,6 +50,24 @@ module Mx {
         return value == null ? "--" : value.toString();
     }
 
+    // "HH" for 24h, "H" or "HH" for 12h (no leading zero on 12h hours).
+    // The 7-segment digits font has no leading-space glyph and drawing "02"
+    // with a padded space would produce the same width as "02".
+    function formatHour(hour as Number, is24Hour as Boolean) as String {
+        if (is24Hour) {
+            return hour < 10 ? "0" + hour.toString() : hour.toString();
+        }
+        var h = hour % 12;
+        if (h == 0) {
+            h = 12;
+        }
+        return h.toString();
+    }
+
+    function formatMinute(minute as Number) as String {
+        return minute < 10 ? "0" + minute.toString() : minute.toString();
+    }
+
     function formatAir(milliseconds as Number) as String {
         if (milliseconds <= 0) {
             return "--";

@@ -2,6 +2,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Position;
+import Toybox.System;
 import Toybox.WatchUi;
 
 class RideView extends WatchUi.View {
@@ -44,10 +45,16 @@ class RideView extends WatchUi.View {
             drawStats(dc, w, h, digits, labels);
         } else if (_snap.page == PAGE_TRACK) {
             drawTrack(dc, w, h, labels);
-        } else {
+        } else if (_snap.page == PAGE_JUMPS) {
             drawJumps(dc, w, h, digits, labels);
+        } else {
+            drawTime(dc, w, h, digits, labels);
         }
-        drawGpsBars(dc, w, h);
+        // GPS bars sit upper-right and would collide with the wide time
+        // digits on the time page. Other pages still get them.
+        if (_snap.page != PAGE_TIME) {
+            drawGpsBars(dc, w, h);
+        }
         drawDots(dc, w, h);
     }
 
@@ -191,6 +198,147 @@ class RideView extends WatchUi.View {
         text(dc, w / 2, y, labels, "BEST " + Mx.formatAir(snap.jumpLongestMs), Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_CENTER);
         y += step;
         text(dc, w / 2, y, labels, "SUM " + Mx.formatAir(snap.jumpTotalMs), Graphics.COLOR_WHITE, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    // Fifth page: time of day + current HR + compact session avg / max.
+    //
+    // Centering is the hard requirement. Both the composed time block
+    // (digits + drawn colon + optional AM/PM) and the HR number are
+    // centered on the screen centre to the nearest pixel, measured with
+    // getTextWidthInPixels against the real BMFont advances. The colon is
+    // drawn with two filled squares because digits.fnt has no colon glyph.
+    // Vertically the time+HR group sits balanced around y≈h/2.
+    private function drawTime(dc as Dc, w as Number, h as Number, digits as FontResource, labels as FontResource) as Void {
+        var snap = _snap;
+        var cx = w / 2;
+
+        // Top row: REC / PAUSED / READY, like the other pages.
+        var recY = recTop(h);
+        text(dc, cx, recY, labels, phaseWord(snap.phase), phaseColor(snap.phase), Graphics.TEXT_JUSTIFY_CENTER);
+
+        var clock = System.getClockTime();
+        var is24 = System.getDeviceSettings().is24Hour;
+        var hoursStr = Mx.formatHour(clock.hour, is24);
+        var minutesStr = Mx.formatMinute(clock.min);
+        var ampmStr = null;
+        if (!is24) {
+            ampmStr = clock.hour < 12 ? "AM" : "PM";
+        }
+
+        var digitH = dc.getFontHeight(digits);
+        var colonBlock = timeColonBlock(digitH);
+        var colonDotSide = timeColonDot(digitH);
+        var colonPad = (colonBlock - colonDotSide) / 2;
+
+        var hoursW = dc.getTextWidthInPixels(hoursStr, digits);
+        var minutesW = dc.getTextWidthInPixels(minutesStr, digits);
+        var ampmW = 0;
+        var ampmGap = timeAmpmGap(h);
+        if (ampmStr != null) {
+            ampmW = dc.getTextWidthInPixels(ampmStr as String, labels) + ampmGap;
+        }
+        var total = hoursW + colonBlock + minutesW + ampmW;
+
+        var timeTop = timeTopY(h, digitH);
+        // Visual centre: each 7-seg digit sits 1 px into its 48-wide slot
+        // and the drawn glyph is 40 wide, so the right-pad in the last slot
+        // is 7 px while the left-pad in the first slot is 1. Shift the
+        // whole block right by half that difference so the lit pixels
+        // centre on cx, not the advance box.
+        var xStart = cx - total / 2 + digitPad();
+
+        // Hours.
+        dc.setColor(Graphics.COLOR_YELLOW, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(xStart, timeTop, digits, hoursStr, Graphics.TEXT_JUSTIFY_LEFT);
+        // Colon dots, between hours and minutes, drawn manually.
+        var colonLeft = xStart + hoursW + colonPad;
+        var colonUpperY = timeTop + timeColonUpperY(digitH);
+        var colonLowerY = timeTop + timeColonLowerY(digitH);
+        dc.fillRectangle(colonLeft, colonUpperY, colonDotSide, colonDotSide);
+        dc.fillRectangle(colonLeft, colonLowerY, colonDotSide, colonDotSide);
+        // Minutes.
+        var minutesX = xStart + hoursW + colonBlock;
+        dc.drawText(minutesX, timeTop, digits, minutesStr, Graphics.TEXT_JUSTIFY_LEFT);
+        // AM / PM (12h only) sits to the right of the minutes, top-aligned
+        // with the top of the digits so the composed block is one row.
+        if (ampmStr != null) {
+            var ampmX = minutesX + minutesW + ampmGap;
+            dc.setColor(Graphics.COLOR_YELLOW, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(ampmX, timeTop, labels, ampmStr as String, Graphics.TEXT_JUSTIFY_LEFT);
+        }
+
+        // HR number, centered. Compute x by hand so the same visual-centre
+        // shift that the time block uses can be applied, instead of relying
+        // on drawText's advance-centered JUSTIFY_CENTER.
+        var hrTop = hrTopY(h, digitH);
+        var hrStr = Mx.formatNumber(snap.heartRate);
+        var hrColor = Graphics.COLOR_WHITE;
+        if (snap.heartRate != null) {
+            hrColor = zoneColor(snap.hrZone);
+        }
+        var hrW = dc.getTextWidthInPixels(hrStr, digits);
+        dc.setColor(hrColor, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx - hrW / 2 + digitPad(), hrTop, digits, hrStr, Graphics.TEXT_JUSTIFY_LEFT);
+
+        // Compact session avg / max.
+        var compactY = compactTopY(h, digitH);
+        var avg = snap.avgHeartRate;
+        var mx = snap.maxHeartRateSession;
+        var avgStr = avg == null ? "--" : avg.toString();
+        var maxStr = mx == null ? "--" : mx.toString();
+        var compactStr = avgStr + "/" + maxStr;
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, compactY, labels, compactStr, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    // Visual-centre offset for the 7-seg digit font. Right-pad per advance
+    // slot is 7 px, left-pad is 1, so half the difference (= 3) gets the
+    // lit pixels on cx. Kept as a tiny helper so both time and HR stay in
+    // sync; change it in one place if the font metadata ever changes.
+    private function digitPad() as Number {
+        return 3;
+    }
+
+    private function timeGap(h as Number, digitH as Number) as Number {
+        return h >= 400 ? digitH / 5 : 6;
+    }
+
+    private function recTop(h as Number) as Number {
+        if (h >= 400) { return 20; }
+        return h >= 260 ? 10 : 6;
+    }
+
+    private function timeColonBlock(digitH as Number) as Number {
+        return digitH >= 100 ? 16 : 10;
+    }
+
+    private function timeColonDot(digitH as Number) as Number {
+        return digitH >= 100 ? 10 : 6;
+    }
+
+    private function timeColonUpperY(digitH as Number) as Number {
+        return digitH * 7 / 24;
+    }
+
+    private function timeColonLowerY(digitH as Number) as Number {
+        return digitH * 17 / 24 - timeColonDot(digitH) / 2;
+    }
+
+    private function timeAmpmGap(h as Number) as Number {
+        return h >= 400 ? 8 : 4;
+    }
+
+    private function timeTopY(h as Number, digitH as Number) as Number {
+        return h / 2 - digitH - timeGap(h, digitH);
+    }
+
+    private function hrTopY(h as Number, digitH as Number) as Number {
+        return h / 2 + timeGap(h, digitH);
+    }
+
+    private function compactTopY(h as Number, digitH as Number) as Number {
+        if (h >= 400) { return h - 60; }
+        return h - 38;
     }
 
     private function drawTrack(dc as Dc, w as Number, h as Number, labels as FontResource) as Void {
@@ -376,15 +524,12 @@ class RideView extends WatchUi.View {
             var side = w < h ? w : h;
             y = h / 2 + side / 2 - ringOuterInset(side) - ringWidthFor(side) - 10;
         }
-        var x = w / 2 - 16;
-        dc.setColor(_snap.page == PAGE_RIDE ? Graphics.COLOR_YELLOW : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x, y, 7, 7);
-        dc.setColor(_snap.page == PAGE_STATS ? Graphics.COLOR_YELLOW : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x + 12, y, 7, 7);
-        dc.setColor(_snap.page == PAGE_TRACK ? Graphics.COLOR_YELLOW : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x + 24, y, 7, 7);
-        dc.setColor(_snap.page == PAGE_JUMPS ? Graphics.COLOR_YELLOW : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x + 36, y, 7, 7);
+        // Five dots now: five pages. 7 px dot, 12 px pitch → 55 px total.
+        var x = w / 2 - 27;
+        for (var i = 0; i < 5; i++) {
+            dc.setColor(_snap.page == i ? Graphics.COLOR_YELLOW : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x + i * 12, y, 7, 7);
+        }
     }
 
     // Per-size tables keep the ring geometry readable across 240, 260,

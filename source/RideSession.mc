@@ -26,7 +26,8 @@ enum Page {
     PAGE_RIDE,
     PAGE_STATS,
     PAGE_TRACK,
-    PAGE_JUMPS
+    PAGE_JUMPS,
+    PAGE_TIME
 }
 
 class Snapshot {
@@ -38,6 +39,11 @@ class Snapshot {
     var altitudeM as Number or Null;
     var heartRate as Number or Null;
     var hrZone as Number = 0;
+    // Session avg / max HR come from Activity.Info while a session is live.
+    // Both read null until the session has at least one HR sample. The time
+    // page shows `--/--` when null.
+    var avgHeartRate as Number or Null;
+    var maxHeartRateSession as Number or Null;
     var timerMs as Number = 0;
     var distanceM as Float or Null;
     var maxSpeedKmh as Number or Null;
@@ -434,6 +440,8 @@ class RideSession {
             _page = PAGE_TRACK;
         } else if (_page == PAGE_TRACK) {
             _page = PAGE_JUMPS;
+        } else if (_page == PAGE_JUMPS) {
+            _page = PAGE_TIME;
         } else {
             _page = PAGE_RIDE;
         }
@@ -441,6 +449,8 @@ class RideSession {
 
     function previousPage() as Void {
         if (_page == PAGE_RIDE) {
+            _page = PAGE_TIME;
+        } else if (_page == PAGE_TIME) {
             _page = PAGE_JUMPS;
         } else if (_page == PAGE_JUMPS) {
             _page = PAGE_TRACK;
@@ -568,7 +578,15 @@ class RideSession {
                 snap.headingDeg = degrees(info.currentHeading);
             }
             snap.altitudeM = rounded(info.altitude);
+            // Current HR from Info first, Sensor second. The session carries
+            // averageHeartRate / maxHeartRate accumulated over the ride and
+            // is null until the first sample lands.
             snap.heartRate = info.currentHeartRate;
+            if (snap.heartRate == null) {
+                snap.heartRate = Sensor.getInfo().heartRate;
+            }
+            snap.avgHeartRate = info.averageHeartRate;
+            snap.maxHeartRateSession = info.maxHeartRate;
             snap.timerMs = timerMs(info);
             snap.distanceM = info.elapsedDistance;
             var climbed = info.totalAscent;
@@ -584,7 +602,11 @@ class RideSession {
                 snap.headingDeg = degrees(position.heading);
                 snap.altitudeM = rounded(position.altitude);
             }
-            snap.heartRate = Sensor.getInfo().heartRate;
+            var info2 = Activity.getActivityInfo();
+            snap.heartRate = info2.currentHeartRate;
+            if (snap.heartRate == null) {
+                snap.heartRate = Sensor.getInfo().heartRate;
+            }
         }
         var hr = snap.heartRate;
         if (hr != null) {

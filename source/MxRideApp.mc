@@ -1,5 +1,6 @@
 import Toybox.Application;
 import Toybox.Lang;
+import Toybox.Sensor;
 import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
@@ -17,6 +18,16 @@ class MxRideApp extends Application.AppBase {
     }
 
     function onStart(state as Dictionary?) as Void {
+        // Force the HR sensor into activity mode so the wrist monitor is
+        // live and a paired ANT+ / BLE chest strap takes over automatically.
+        // setEnabledSensors is independent of registerSensorDataListener,
+        // which is where the accel / gyro batch listener is set up in
+        // RideSession.armSensors(), so this does not disturb that path.
+        try {
+            Sensor.setEnabledSensors([Sensor.SENSOR_HEARTRATE]);
+        } catch (ex) {
+            System.println("MX HR enable failed");
+        }
         _ride.noteRates();
         _ride.startPositioning();
         _timer.start(method(:onTick), 1000, true);
