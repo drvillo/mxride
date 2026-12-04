@@ -1,6 +1,8 @@
 # MX Ride
 
-Watch app for motocross and desert riding. Version 1.0.7 — lap with no jumps no longer shows the previous lap's landing G; landing open at a lap press counts for the jump's lap. The big number is speed in km/h. A G-ring wraps every edge of the ride page: green clockwise from 12 for compression and landings, red counter-clockwise for unloading and free fall, with a 3 s peak-hold tick and a thin yellow inner arc for cornering / braking direction. DOWN opens max speed, heading and altitude, then a north-up track, then jump count and air time.
+Watch app for motocross and desert riding. Version 1.0.8 — adds a fifth page after Jumps with the time of day, the current heart rate coloured by HR zone, and the session's average / max HR. DOWN now cycles through Ride → Stats → Track → Jumps → Time/HR. The HR sensor is forced into activity mode at start so a paired ANT+ / BLE chest strap takes over automatically. Nothing else about navigation, FIT fields or the G-ring changed.
+
+1.0.7 — lap with no jumps no longer shows the previous lap's landing G; landing open at a lap press counts for the jump's lap. The big number is speed in km/h. A G-ring wraps every edge of the ride page: green clockwise from 12 for compression and landings, red counter-clockwise for unloading and free fall, with a 3 s peak-hold tick and a thin yellow inner arc for cornering / braking direction. DOWN opens max speed, heading and altitude, then a north-up track, then jump count and air time.
 
 1.0.6 is three things stacked on 1.0.5: a G-ring on the ride page, per-second G capture in the FIT file, and Garmin Connect labels for every developer field, new and old.
 
